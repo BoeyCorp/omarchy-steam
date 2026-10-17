@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "boeycorp.steam",
+  "name": "Steam",
+  "version": "1.0.0",
+  "author": "BoeyCorp & contributors",
+  "license": "MIT",
+  "description": "Quick-launch list of the locally installed games and apps in your Steam library.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Steam",
+    "description": "Launch installed Steam games from a bar popup.",
+    "category": "Apps",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "sortBy": "recent",
+      "showTools": false,
+      "maxItems": 20
+    },
+    "schema": [
+      {
+        "key": "sortBy",
+        "type": "enum",
+        "label": "Sort order",
+        "options": ["recent", "name"],
+        "defaultValue": "recent"
+      },
+      {
+        "key": "showTools",
+        "type": "boolean",
+        "label": "Show Proton and runtime tools",
+        "defaultValue": false
+      },
+      {
+        "key": "maxItems",
+        "type": "integer",
+        "label": "Maximum games in the list",
+        "min": 5,
+        "max": 100,
+        "step": 5,
+        "defaultValue": 20
+      }
+    ]
+  }
+}

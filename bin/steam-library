@@ -1,0 +1,154 @@
+#!/usr/bin/env -S python3 -I
+"""Print the locally installed Steam apps as a JSON array.
+
+Reads libraryfolders.vdf and the appmanifest_*.acf files of every Steam
+library. Does not need Steam to run. Pass --tools to include Proton,
+Steam Linux Runtime and other non-game tools.
+"""
+import glob
+import json
+import os
+import re
+import sys
+
+STEAM_ROOTS = [
+    "~/.local/share/Steam",
+    "~/.steam/steam",
+    "~/.var/app/com.valvesoftware.Steam/.local/share/Steam",
+]
+
+TOOL_PATTERN = re.compile(
+    r"^(Proton\b|Steam Linux Runtime|Steamworks Common Redistributables|SteamVR\b)",
+    re.IGNORECASE,
+)
+
+TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|([{}])')
+
+
+def parse_vdf(text):
+    """Minimal KeyValues parser: returns nested dicts with lowercased keys."""
+    stack = [{}]
+    key = None
+    for match in TOKEN.finditer(text):
+        string, brace = match.groups()
+        if brace == "{":
+            child = {}
+            stack[-1][(key or "").lower()] = child
+            stack.append(child)
+            key = None
+        elif brace == "}":
+            if len(stack) > 1:
+                stack.pop()
+            key = None
+        elif key is None:
+            key = string
+        else:
+            stack[-1][key.lower()] = string.replace('\\"', '"').replace("\\\\", "\\")
+            key = None
+    return stack[0]
+
+
+def read_vdf(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return parse_vdf(handle.read())
+    except OSError:
+        return {}
+
+
+def find_roots():
+    roots = []
+    for candidate in STEAM_ROOTS:
+        path = os.path.realpath(os.path.expanduser(candidate))
+        if os.path.isdir(os.path.join(path, "steamapps")) and path not in roots:
+            roots.append(path)
+    return roots
+
+
+def library_paths(roots):
+    paths = []
+    for root in roots:
+        for vdf in (os.path.join(root, "steamapps", "libraryfolders.vdf"),
+                    os.path.join(root, "config", "libraryfolders.vdf")):
+            folders = read_vdf(vdf).get("libraryfolders", {})
+            for entry in folders.values():
+                if isinstance(entry, dict) and entry.get("path"):
+                    paths.append(entry["path"])
+        paths.append(root)
+    unique = []
+    for path in paths:
+        real = os.path.realpath(path)
+        if os.path.isdir(os.path.join(real, "steamapps")) and real not in unique:
+            unique.append(real)
+    return unique
+
+
+def find_art(roots, appid):
+    """Return (icon, header) file paths from the Steam library cache."""
+    icon = header = ""
+    for root in roots:
+        cache = os.path.join(root, "appcache", "librarycache")
+        app_dir = os.path.join(cache, appid)
+        if os.path.isdir(app_dir):
+            # New layout: <appid>/<hash>.jpg is the 32px icon; art sits in hashed subdirs.
+            if not icon:
+                icons = [p for p in glob.glob(os.path.join(app_dir, "*.jpg")) if os.path.isfile(p)]
+                icon = icons[0] if icons else ""
+            if not header:
+                for name in ("library_header.jpg", "header.jpg", "library_capsule.jpg"):
+                    hits = glob.glob(os.path.join(app_dir, "**", name), recursive=True)
+                    if hits:
+                        header = hits[0]
+                        break
+        # Legacy flat layout.
+        if not icon and os.path.isfile(os.path.join(cache, appid + "_icon.jpg")):
+            icon = os.path.join(cache, appid + "_icon.jpg")
+        if not header and os.path.isfile(os.path.join(cache, appid + "_header.jpg")):
+            header = os.path.join(cache, appid + "_header.jpg")
+        if icon and header:
+            break
+    return icon, header
+
+
+def to_int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def main():
+    include_tools = "--tools" in sys.argv[1:]
+    roots = find_roots()
+    apps = {}
+    for library in library_paths(roots):
+        for manifest in glob.glob(os.path.join(library, "steamapps", "appmanifest_*.acf")):
+            state = read_vdf(manifest).get("appstate", {})
+            appid = state.get("appid", "")
+            name = state.get("name", "")
+            if not appid or not name or appid in apps:
+                continue
+            flags = to_int(state.get("stateflags"))
+            if not flags & 4:  # 4 = fully installed
+                continue
+            tool = bool(TOOL_PATTERN.search(name))
+            if tool and not include_tools:
+                continue
+            icon, header = find_art(roots, appid)
+            apps[appid] = {
+                "appid": appid,
+                "name": name,
+                "lastPlayed": to_int(state.get("lastplayed")),
+                "sizeOnDisk": to_int(state.get("sizeondisk")),
+                "updateRequired": bool(flags & 2),
+                "tool": tool,
+                "library": library,
+                "icon": icon,
+                "header": header,
+            }
+    json.dump(sorted(apps.values(), key=lambda a: a["name"].lower()), sys.stdout)
+    sys.stdout.write("\n")
+
+
+if __name__ == "__main__":
+    main()
