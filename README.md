@@ -7,6 +7,8 @@ The plugin reads the Steam `appmanifest_*.acf` files directly, so the list
 works while Steam is closed. It finds all Steam library folders, including
 the Flatpak Steam install.
 
+![The Steam popup on the Omarchy bar, with two installed games](assets/preview.png)
+
 ## Install
 
 ```bash
